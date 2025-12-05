@@ -1,0 +1,20 @@
+import React from 'react';
+import { Dashboard } from './pages/Dashboard';
+import './App.css';
+
+function App() {
+  // Простая навигация через hash
+  const hash = window.location.hash;
+  
+  if (hash.startsWith('#/user/')) {
+    const userId = hash.replace('#/user/', '');
+    // Для простоты используем Dashboard с модальным окном статистики
+    // В полной версии можно добавить роутинг
+    return <Dashboard />;
+  }
+
+  return <Dashboard />;
+}
+
+export default App;
+

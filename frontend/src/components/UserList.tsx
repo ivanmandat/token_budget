@@ -1,0 +1,97 @@
+import React from 'react';
+import { UserStats } from '../services/api';
+
+interface UserListProps {
+  users: UserStats[];
+  onEditLimit: (userId: string) => void;
+  onViewStats: (userId: string) => void;
+}
+
+export const UserList: React.FC<UserListProps> = ({ users, onEditLimit, onViewStats }) => {
+  const formatNumber = (num: number): string => {
+    return new Intl.NumberFormat('ru-RU').format(num);
+  };
+
+  const getUsageColor = (percentage: number): string => {
+    if (percentage >= 90) return 'text-red-600';
+    if (percentage >= 75) return 'text-orange-600';
+    return 'text-green-600';
+  };
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="min-w-full bg-white border border-gray-200">
+        <thead className="bg-gray-50">
+          <tr>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Пользователь
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Email
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Лимит
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Использовано
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Процент
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Сброс
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Действия
+            </th>
+          </tr>
+        </thead>
+        <tbody className="bg-white divide-y divide-gray-200">
+          {users.map((user) => (
+            <tr key={user.user_id} className="hover:bg-gray-50">
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm font-medium text-gray-900">
+                  {user.name || user.user_id}
+                </div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm text-gray-500">{user.email || '-'}</div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm text-gray-900">{formatNumber(user.monthly_limit)}</div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm text-gray-900">
+                  {formatNumber(user.current_month_tokens)}
+                </div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className={`text-sm font-medium ${getUsageColor(user.usage_percentage)}`}>
+                  {user.usage_percentage.toFixed(2)}%
+                </div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm text-gray-500">{user.reset_date}</div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                <button
+                  onClick={() => onEditLimit(user.user_id)}
+                  className="text-indigo-600 hover:text-indigo-900 mr-4"
+                >
+                  Изменить лимит
+                </button>
+                <button
+                  onClick={() => onViewStats(user.user_id)}
+                  className="text-blue-600 hover:text-blue-900"
+                >
+                  Статистика
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+

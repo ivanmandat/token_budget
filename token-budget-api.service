@@ -1,0 +1,21 @@
+[Unit]
+Description=Token Budget API для OpenWebUI
+After=network.target
+
+[Service]
+Type=simple
+User=krit
+WorkingDirectory=/home/krit/project_workspace/token_budget/backend
+EnvironmentFile=/home/krit/project_workspace/token_budget/backend/env.txt
+ExecStart=/home/krit/project_workspace/token_budget/backend/venv/bin/python /home/krit/project_workspace/token_budget/backend/main.py
+Restart=always
+RestartSec=10
+
+# Логирование
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=token-budget-api
+
+[Install]
+WantedBy=multi-user.target
+

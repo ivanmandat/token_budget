@@ -1,0 +1,218 @@
+from fastapi import APIRouter, HTTPException
+from typing import List
+import logging
+import sqlite3
+import os
+
+from models import UserStats, UpdateLimitRequest
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/users", tags=["users"])
+
+DB_PATH = os.getenv("OPENWEBUI_DB_PATH", "/opt/open-webui/venv/lib/python3.12/site-packages/open_webui/data/webui.db")
+
+
+def get_db_connection_row_factory():
+    """Подключение к БД с row_factory"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def get_users_from_db():
+    """Получить пользователей напрямую из БД OpenWebUI"""
+    conn = get_db_connection_row_factory()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("SELECT id, email, name FROM user")
+        users = [dict(row) for row in cursor.fetchall()]
+        return users
+    except Exception as e:
+        log.error(f"Error getting users from DB: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+@router.get("", response_model=List[UserStats])
+async def get_users():
+    """Получить список пользователей с лимитами"""
+    # Получаем пользователей напрямую из БД
+    users = get_users_from_db()
+    users_dict = {u["id"]: u for u in users}
+    
+    # Получаем лимиты
+    conn = get_db_connection_row_factory()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("""
+            SELECT user_id, monthly_limit, current_month_tokens, reset_date
+            FROM token_limits
+        """)
+        
+        limits = cursor.fetchall()
+        
+        result = []
+        for limit in limits:
+            user_id = limit["user_id"]
+            user_info = users_dict.get(user_id, {})
+            
+            monthly_limit = limit["monthly_limit"]
+            current = limit["current_month_tokens"]
+            usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+            
+            result.append(UserStats(
+                user_id=user_id,
+                email=user_info.get("email"),
+                name=user_info.get("name"),
+                monthly_limit=monthly_limit,
+                current_month_tokens=current,
+                reset_date=limit["reset_date"],
+                usage_percentage=round(usage_percentage, 2)
+            ))
+        
+        return result
+    except Exception as e:
+        log.error(f"Error getting user limits: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+
+@router.get("/{user_id}/limit", response_model=UserStats)
+async def get_user_limit_endpoint(user_id: str):
+    """Получить лимит конкретного пользователя"""
+    users = get_users_from_db()
+    user_info = next((u for u in users if u.get("id") == user_id), {})
+    
+    conn = get_db_connection_row_factory()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("""
+            SELECT user_id, monthly_limit, current_month_tokens, reset_date
+            FROM token_limits 
+            WHERE user_id = ?
+        """, (user_id,))
+        
+        limit = cursor.fetchone()
+        
+        if not limit:
+            raise HTTPException(status_code=404, detail="User limit not found")
+        
+        monthly_limit = limit["monthly_limit"]
+        current = limit["current_month_tokens"]
+        usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+        
+        return UserStats(
+            user_id=user_id,
+            email=user_info.get("email"),
+            name=user_info.get("name"),
+            monthly_limit=monthly_limit,
+            current_month_tokens=current,
+            reset_date=limit["reset_date"],
+            usage_percentage=round(usage_percentage, 2)
+        )
+    finally:
+        conn.close()
+
+
+@router.put("/{user_id}/limit")
+async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
+    """Обновить лимит пользователя"""
+    if request.monthly_limit < 0:
+        raise HTTPException(status_code=400, detail="Monthly limit must be non-negative")
+    
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("""
+            UPDATE token_limits 
+            SET monthly_limit = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+        """, (request.monthly_limit, user_id))
+        
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        conn.commit()
+        
+        return {
+            "status": "success",
+            "user_id": user_id,
+            "new_limit": request.monthly_limit
+        }
+    except sqlite3.Error as e:
+        conn.rollback()
+        log.error(f"Database error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+
+@router.get("/{user_id}/stats")
+async def get_user_stats_endpoint(user_id: str, days: int = 30):
+    """Получить статистику пользователя"""
+    if days < 1 or days > 365:
+        raise HTTPException(status_code=400, detail="Days must be between 1 and 365")
+    
+    conn = get_db_connection_row_factory()
+    cursor = conn.cursor()
+    
+    try:
+        # Дневная статистика
+        cursor.execute("""
+            SELECT 
+                DATE(timestamp) as date,
+                SUM(tokens_used) as total_tokens,
+                model_name
+            FROM token_usage
+            WHERE user_id = ? 
+                AND timestamp >= datetime('now', '-' || ? || ' days')
+            GROUP BY DATE(timestamp), model_name
+            ORDER BY date DESC
+        """, (user_id, days))
+        
+        daily_stats = [dict(row) for row in cursor.fetchall()]
+        
+        # Сводка за текущий месяц
+        cursor.execute("""
+            SELECT 
+                SUM(tokens_used) as total_tokens,
+                COUNT(*) as request_count,
+                COUNT(DISTINCT model_name) as models_count
+            FROM token_usage
+            WHERE user_id = ?
+                AND timestamp >= date('now', 'start of month')
+        """, (user_id,))
+        
+        current_month = dict(cursor.fetchone() or {})
+        
+        # Сводка за последние 30 дней
+        cursor.execute("""
+            SELECT 
+                SUM(tokens_used) as total_tokens,
+                COUNT(*) as request_count
+            FROM token_usage
+            WHERE user_id = ?
+                AND timestamp >= datetime('now', '-30 days')
+        """, (user_id,))
+        
+        last_30_days = dict(cursor.fetchone() or {})
+        
+        return {
+            "user_id": user_id,
+            "period_days": days,
+            "daily_stats": daily_stats,
+            "summary": {
+                "current_month": current_month,
+                "last_30_days": last_30_days
+            }
+        }
+    finally:
+        conn.close()
+
