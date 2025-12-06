@@ -7,7 +7,7 @@ import os
 from api import config
 # Используем упрощённую версию users без API запросов
 from api import users_simple as users
-from api import model_limits
+from api import model_pricing
 from models import SyncResponse
 
 # Настройка логирования
@@ -35,7 +35,7 @@ app.add_middleware(
 # Подключение роутеров
 app.include_router(users.router)
 app.include_router(config.router)
-app.include_router(model_limits.router)
+app.include_router(model_pricing.router)
 
 
 @app.get("/")

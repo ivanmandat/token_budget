@@ -4,9 +4,18 @@ from datetime import datetime
 
 
 class TokenLimit(BaseModel):
+    """DEPRECATED: Use UserBudget instead"""
     user_id: str
-    monthly_limit: int
-    current_month_tokens: int
+    monthly_budget: float  # USD
+    current_month_spent: float  # USD
+    reset_date: str
+
+
+class UserBudget(BaseModel):
+    """User monthly budget (cost-based)"""
+    user_id: str
+    monthly_budget: float  # USD
+    current_month_spent: float  # USD
     reset_date: str
 
 
@@ -14,14 +23,14 @@ class UserStats(BaseModel):
     user_id: str
     email: Optional[str] = None
     name: Optional[str] = None
-    monthly_limit: int
-    current_month_tokens: int
+    monthly_budget: float  # Changed from monthly_limit
+    current_month_spent: float  # Changed from current_month_tokens
     reset_date: str
     usage_percentage: float
 
 
 class UpdateLimitRequest(BaseModel):
-    monthly_limit: int
+    monthly_budget: float  # Changed from monthly_limit
 
 
 class ConfigItem(BaseModel):
@@ -30,16 +39,17 @@ class ConfigItem(BaseModel):
 
 
 class ConfigResponse(BaseModel):
-    default_monthly_limit: int
+    default_monthly_budget: float  # Changed from default_monthly_limit
 
 
 class UpdateConfigRequest(BaseModel):
-    default_monthly_limit: int
+    default_monthly_budget: float  # Changed from default_monthly_limit
 
 
 class UsageStat(BaseModel):
     date: str
-    total_tokens: int
+    total_cost: float  # Changed from total_tokens
+    total_tokens: Optional[int] = None  # Keep for backwards compatibility
     model_name: Optional[str] = None
 
 
@@ -49,12 +59,13 @@ class SyncResponse(BaseModel):
     new_users: int
 
 
-# Model Limits models
-class ModelLimit(BaseModel):
-    """Правило лимита для модели"""
+# Model Pricing models (replaces ModelLimit)
+class ModelPricing(BaseModel):
+    """Pricing rule for a model"""
     id: int
     model_pattern: str
-    monthly_limit: Optional[int]  # None = безлимит
+    input_price_per_1m: float  # USD per 1M tokens
+    output_price_per_1m: float  # USD per 1M tokens
     description: Optional[str] = None
     priority: int = 100
     is_active: bool = True
@@ -62,17 +73,19 @@ class ModelLimit(BaseModel):
     updated_at: str
 
 
-class CreateModelLimit(BaseModel):
-    """Создание нового правила лимита"""
+class CreateModelPricing(BaseModel):
+    """Create new pricing rule"""
     model_pattern: str
-    monthly_limit: Optional[int] = None  # None = безлимит
+    input_price_per_1m: float
+    output_price_per_1m: float
     description: Optional[str] = None
     priority: int = 100
 
 
-class UpdateModelLimit(BaseModel):
-    """Обновление правила лимита"""
-    monthly_limit: Optional[int] = None
+class UpdateModelPricing(BaseModel):
+    """Update pricing rule"""
+    input_price_per_1m: Optional[float] = None
+    output_price_per_1m: Optional[float] = None
     description: Optional[str] = None
     priority: Optional[int] = None
     is_active: Optional[bool] = None

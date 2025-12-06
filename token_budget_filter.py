@@ -1,14 +1,14 @@
 """
 name: Token Budget Filter
-description: Ограничение месячного использования токенов для пользователей OpenWebUI с поддержкой лимитов по моделям
+description: Cost-based monthly budget management for OpenWebUI users (like Cursor AI)
 author: Token Budget System
-version: 2.0.0
+version: 3.0.0
 """
 
 import sqlite3
 import os
-from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from datetime import datetime, timedelta, date
+from typing import Dict, Any, List, Optional, Tuple
 import logging
 
 try:
@@ -29,82 +29,175 @@ def get_db_connection():
     return sqlite3.connect(DB_PATH)
 
 
-def init_tables():
-    """Создание таблиц для лимитов и статистики"""
+def match_model_pattern(model_name: str, pattern: str) -> bool:
+    """
+    Проверяет соответствие имени модели паттерну.
+    Поддерживает wildcards: * и ?
+    """
+    import fnmatch
+    return fnmatch.fnmatch(model_name.lower(), pattern.lower())
+
+
+def get_model_pricing(model_name: str) -> Tuple[float, float, str]:
+    """
+    Получить цены для конкретной модели из model_pricing.
+    Возвращает (input_price, output_price, description).
+    Цены указаны за 1M токенов в USD.
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
     
     try:
-        # Таблица лимитов пользователей
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS token_limits (
-                user_id TEXT PRIMARY KEY,
-                monthly_limit BIGINT NOT NULL DEFAULT 1000000,
-                current_month_tokens BIGINT DEFAULT 0,
-                reset_date DATE NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
+            SELECT model_pattern, input_price_per_1m, output_price_per_1m, description
+            FROM model_pricing
+            WHERE is_active = 1
+            ORDER BY priority DESC
         """)
         
-        # Таблица статистики использования
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS token_usage (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                tokens_used INTEGER NOT NULL,
-                model_name TEXT,
-                request_id TEXT
-            )
-        """)
+        rules = cursor.fetchall()
         
-        # Таблица конфигурации
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS token_budget_config (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+        for pattern, input_price, output_price, description in rules:
+            if match_model_pattern(model_name, pattern):
+                log.info(f"Model {model_name} matched pricing '{pattern}': ${input_price}/${output_price} per 1M")
+                return input_price, output_price, description or pattern
         
-        # Инициализация дефолтного лимита, если его нет
+        log.warning(f"No pricing found for model {model_name}, using defaults")
+        return 1.0, 3.0, "Unknown model"
+        
+    except Exception as e:
+        log.error(f"Error getting model pricing: {e}")
+        return 1.0, 3.0, "Error"
+        
+    finally:
+        conn.close()
+
+
+def calculate_cost(input_tokens: int, output_tokens: int, model_name: str) -> float:
+    """
+    Рассчитать стоимость запроса в USD.
+    """
+    input_price, output_price, _ = get_model_pricing(model_name)
+    cost = (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    
+    log.info(f"Cost: {input_tokens}in + {output_tokens}out = ${cost:.6f} ({model_name})")
+    return cost
+
+
+def get_default_budget() -> float:
+    """Получить дефолтный месячный бюджет из конфигурации"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
         cursor.execute("""
-            INSERT OR IGNORE INTO token_budget_config (key, value)
-            VALUES ('default_monthly_limit', '1000000')
+            SELECT value FROM token_budget_config WHERE key = 'default_monthly_budget'
         """)
+        row = cursor.fetchone()
+        if row:
+            return float(row[0])
+    except Exception as e:
+        log.error(f"Error getting default budget: {e}")
+    finally:
+        conn.close()
+    
+    return 20.0  # Дефолтный бюджет $20/month
+
+
+def get_user_budget(user_id: str) -> Tuple[float, float, str]:
+    """
+    Получить месячный бюджет пользователя.
+    Возвращает: (monthly_budget_usd, current_spent_usd, reset_date)
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("""
+            SELECT monthly_budget, current_month_spent, reset_date
+            FROM token_limits
+            WHERE user_id = ?
+        """, (user_id,))
+        
+        row = cursor.fetchone()
+        
+        if row:
+            budget, spent, reset_date = row
+            today = date.today()
+            reset = date.fromisoformat(reset_date)
+            
+            if today >= reset:
+                # Сбросить счётчик
+                new_reset = (today + timedelta(days=32)).replace(day=1)
+                cursor.execute("""
+                    UPDATE token_limits
+                    SET current_month_spent = 0.0,
+                        reset_date = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ?
+                """, (new_reset.isoformat(), user_id))
+                conn.commit()
+                
+                log.info(f"Reset budget for {user_id}, next: {new_reset}")
+                return budget, 0.0, new_reset.isoformat()
+            
+            return budget, spent, reset_date
+        else:
+            # Создать новую запись
+            default_budget = get_default_budget()
+            next_reset = (date.today() + timedelta(days=32)).replace(day=1)
+            
+            cursor.execute("""
+                INSERT INTO token_limits (user_id, monthly_budget, current_month_spent, reset_date)
+                VALUES (?, ?, 0.0, ?)
+            """, (user_id, default_budget, next_reset.isoformat()))
+            conn.commit()
+            
+            log.info(f"Created budget for {user_id}: ${default_budget}/month")
+            return default_budget, 0.0, next_reset.isoformat()
+            
+    except Exception as e:
+        log.error(f"Error getting user budget: {e}")
+        return 20.0, 0.0, date.today().isoformat()
+    finally:
+        conn.close()
+
+
+def update_user_spending(user_id: str, cost_usd: float, model_name: str, 
+                        input_tokens: int, output_tokens: int, request_id: str = None):
+    """
+    Обновить расходы пользователя и записать в историю.
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        # Обновить текущие расходы
+        cursor.execute("""
+            UPDATE token_limits
+            SET current_month_spent = current_month_spent + ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+        """, (cost_usd, user_id))
+        
+        # Записать в историю
+        cursor.execute("""
+            INSERT INTO token_usage 
+            (user_id, model_name, input_tokens, output_tokens, cost_usd, request_id, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (user_id, model_name, input_tokens, output_tokens, cost_usd, request_id))
         
         conn.commit()
-        log.info("Token budget tables initialized successfully")
+        log.info(f"Updated spending for {user_id}: +${cost_usd:.6f}")
+        
     except Exception as e:
-        log.error(f"Error initializing tables: {e}")
+        log.error(f"Error updating spending: {e}")
         conn.rollback()
     finally:
         conn.close()
 
 
-def get_default_limit():
-    """Получить дефолтный лимит из конфигурации"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        cursor.execute("""
-            SELECT value FROM token_budget_config 
-            WHERE key = 'default_monthly_limit'
-        """)
-        result = cursor.fetchone()
-        if result:
-            return int(result[0])
-    except Exception as e:
-        log.error(f"Error getting default limit: {e}")
-    finally:
-        conn.close()
-    
-    return 1000000  # Дефолтное значение
-
-
-def estimate_tokens(messages):
+def estimate_tokens(messages) -> int:
     """Оценка токенов в запросе"""
     if tiktoken:
         try:
@@ -118,9 +211,9 @@ def estimate_tokens(messages):
                 total += len(encoding.encode(content))
             return total
         except Exception as e:
-            log.warning(f"Error estimating tokens with tiktoken: {e}")
+            log.warning(f"Error with tiktoken: {e}")
     
-    # Простая оценка: ~4 символа на токен
+    # Fallback: ~4 символа на токен
     total_chars = 0
     for msg in messages:
         if isinstance(msg, dict):
@@ -131,38 +224,29 @@ def estimate_tokens(messages):
     return total_chars // 4
 
 
-def count_tokens_from_response(response):
-    """Подсчёт токенов из ответа API"""
+def count_tokens_from_response(response) -> Tuple[int, int]:
+    """
+    Подсчёт токенов из ответа API.
+    Возвращает: (input_tokens, output_tokens)
+    """
     try:
-        log.info(f"count_tokens - response type: {type(response)}, keys: {list(response.keys()) if isinstance(response, dict) else 'not a dict'}")
-        
         if isinstance(response, dict):
-            # OpenAI-совместимый формат
             usage = response.get("usage", {})
             if usage:
-                total = usage.get("total_tokens", 0)
-                if total > 0:
-                    log.info(f"Found tokens in usage: {total}")
-                    return total
+                prompt_tokens = usage.get("prompt_tokens", 0)
+                completion_tokens = usage.get("completion_tokens", 0)
+                
+                if prompt_tokens > 0 or completion_tokens > 0:
+                    log.info(f"Tokens from usage: {prompt_tokens} input, {completion_tokens} output")
+                    return prompt_tokens, completion_tokens
             
-            # Альтернативные форматы
-            if "total_tokens" in response:
-                log.info(f"Found total_tokens directly: {response['total_tokens']}")
-                return response["total_tokens"]
-            
-            # Попробуем оценить по сообщениям, если есть tiktoken
+            # Попробовать оценить по тексту
             if tiktoken:
                 text = ""
-                
-                # Извлекаем текст из последнего сообщения (ответ ассистента)
-                if "messages" in response:
-                    messages = response.get("messages", [])
-                    if messages:
-                        last_msg = messages[-1]
-                        if isinstance(last_msg, dict):
-                            text = last_msg.get("content", "")
-                
-                # Или из message
+                if "messages" in response and response["messages"]:
+                    last_msg = response["messages"][-1]
+                    if isinstance(last_msg, dict):
+                        text = last_msg.get("content", "")
                 elif "message" in response:
                     msg = response.get("message", {})
                     if isinstance(msg, dict):
@@ -170,300 +254,111 @@ def count_tokens_from_response(response):
                 
                 if text:
                     encoding = tiktoken.get_encoding("cl100k_base")
-                    tokens = len(encoding.encode(text))
-                    log.info(f"Estimated {tokens} tokens from text (length: {len(text)})")
-                    return tokens
+                    output_tokens = len(encoding.encode(text))
+                    log.info(f"Estimated {output_tokens} output tokens from text")
+                    return 0, output_tokens
         
-        log.warning(f"Could not find tokens in response. Response sample: {str(response)[:300]}")
-        return 0
-        
-    except Exception as e:
-        log.error(f"Error counting tokens: {e}", exc_info=True)
-        return 0
-
-
-def match_model_pattern(model_name: str, pattern: str) -> bool:
-    """
-    Проверяет соответствие имени модели паттерну.
-    Поддерживает wildcards: * и ?
-    
-    Примеры:
-        gpt-4* соответствует gpt-4, gpt-4-turbo, gpt-4o
-        ollama/* соответствует ollama/llama3, ollama/mistral
-        * соответствует любой модели
-    """
-    import fnmatch
-    return fnmatch.fnmatch(model_name.lower(), pattern.lower())
-
-
-def get_model_limit(model_name: str):
-    """
-    Получить лимит для конкретной модели из model_limits.
-    Возвращает (limit, description) или (None, None) если нет правила.
-    
-    NULL limit = безлимит
-    """
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        # Получаем все активные правила, отсортированные по приоритету
-        cursor.execute("""
-            SELECT model_pattern, monthly_limit, description
-            FROM model_limits
-            WHERE is_active = 1
-            ORDER BY priority ASC
-        """)
-        
-        rules = cursor.fetchall()
-        
-        # Ищем первое подходящее правило
-        for pattern, limit, description in rules:
-            if match_model_pattern(model_name, pattern):
-                log.info(f"Model {model_name} matched pattern '{pattern}': limit={limit if limit else 'unlimited'}")
-                return limit, description
-        
-        log.info(f"No rule found for model {model_name}")
-        return None, None
+        log.warning("Could not extract tokens from response")
+        return 0, 0
         
     except Exception as e:
-        log.error(f"Error getting model limit: {e}")
-        return None, None
-        
-    finally:
-        conn.close()
-
-
-def get_effective_limit(user_id: str, model_name: str = None):
-    """
-    Получить эффективный лимит для пользователя и модели.
-    
-    Приоритет:
-    1. Лимит конкретной модели (из model_limits) если указана модель
-    2. Общий лимит пользователя (из token_limits)
-    
-    Возвращает: (limit, current, reset_date, source)
-    где source = 'model' | 'user' | 'default'
-    limit = None означает безлимит
-    """
-    
-    # 1. Если указана модель, проверяем лимит модели
-    if model_name:
-        model_limit, model_desc = get_model_limit(model_name)
-        
-        # Если есть правило для модели
-        if model_limit is not None or model_desc is not None:
-            # NULL = безлимит, проверяем не нужно
-            if model_limit is None:
-                log.info(f"Model {model_name} has unlimited tokens")
-                return None, 0, None, 'model_unlimited'
-            
-            # Есть лимит модели, но нужно проверять общий счётчик пользователя
-            # для подсчёта использования
-            user_limit, user_current, user_reset = get_user_limit_basic(user_id)
-            
-            # Используем МЕНЬШИЙ из лимитов (модель или пользователь)
-            effective_limit = min(model_limit, user_limit) if user_limit else model_limit
-            
-            log.info(f"Using model limit {model_limit:,} for {model_name} (user limit: {user_limit:,})")
-            return effective_limit, user_current, user_reset, 'model'
-    
-    # 2. Используем общий лимит пользователя
-    user_limit, user_current, user_reset = get_user_limit_basic(user_id)
-    log.info(f"Using user limit {user_limit:,} for user {user_id}")
-    return user_limit, user_current, user_reset, 'user'
-
-
-def get_user_limit_basic(user_id):
-    """Базовая функция для получения лимита пользователя (без проверки модели)"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        cursor.execute("""
-            SELECT monthly_limit, current_month_tokens, reset_date 
-            FROM token_limits 
-            WHERE user_id = ?
-        """, (user_id,))
-        
-        result = cursor.fetchone()
-        
-        if result:
-            limit, current, reset_date_str = result
-            reset_date = datetime.strptime(reset_date_str, "%Y-%m-%d").date()
-            
-            # Проверка необходимости сброса (новый месяц)
-            today = datetime.now().date()
-            if today > reset_date:
-                # Сброс счётчика и обновление даты
-                new_reset_date = (datetime.now() + timedelta(days=32)).replace(day=1).date()
-                update_user_limit(user_id, limit, 0, new_reset_date)
-                return limit, 0, new_reset_date
-            
-            return limit, current, reset_date
-        else:
-            # Создаём новую запись с дефолтным лимитом
-            default_limit = get_default_limit()
-            reset_date = (datetime.now() + timedelta(days=32)).replace(day=1).date()
-            create_user_limit(user_id, default_limit, reset_date)
-            return default_limit, 0, reset_date
-            
-    except Exception as e:
-        log.error(f"Error getting user limit: {e}")
-        # Возвращаем дефолтные значения при ошибке
-        default_limit = get_default_limit()
-        return default_limit, 0, datetime.now().date()
-    finally:
-        conn.close()
-
-
-def create_user_limit(user_id, limit, reset_date):
-    """Создать запись лимита для пользователя"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        cursor.execute("""
-            INSERT INTO token_limits (user_id, monthly_limit, reset_date)
-            VALUES (?, ?, ?)
-        """, (user_id, limit, reset_date))
-        conn.commit()
-        log.info(f"Created token limit for user {user_id}: {limit} tokens/month")
-    except Exception as e:
-        log.error(f"Error creating user limit: {e}")
-        conn.rollback()
-    finally:
-        conn.close()
-
-
-def update_user_limit(user_id, limit, current_tokens, reset_date):
-    """Обновить лимит пользователя"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        cursor.execute("""
-            UPDATE token_limits 
-            SET monthly_limit = ?, current_month_tokens = ?, 
-                reset_date = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE user_id = ?
-        """, (limit, current_tokens, reset_date, user_id))
-        conn.commit()
-    except Exception as e:
-        log.error(f"Error updating user limit: {e}")
-        conn.rollback()
-    finally:
-        conn.close()
-
-
-def update_user_usage(user_id, tokens_used, model_name=None):
-    """Обновить использование токенов пользователем"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    try:
-        # Добавляем запись в статистику
-        cursor.execute("""
-            INSERT INTO token_usage (user_id, tokens_used, model_name)
-            VALUES (?, ?, ?)
-        """, (user_id, tokens_used, model_name))
-        
-        # Обновляем счётчик текущего месяца
-        cursor.execute("""
-            UPDATE token_limits 
-            SET current_month_tokens = current_month_tokens + ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE user_id = ?
-        """, (tokens_used, user_id))
-        
-        conn.commit()
-        log.debug(f"Updated usage for user {user_id}: +{tokens_used} tokens")
-    except Exception as e:
-        log.error(f"Error updating user usage: {e}")
-        conn.rollback()
-    finally:
-        conn.close()
-
-
-# Инициализация таблиц при загрузке модуля
-init_tables()
+        log.error(f"Error counting tokens: {e}")
+        return 0, 0
 
 
 class Filter:
-    """Filter Function для ограничения токенов"""
+    """
+    OpenWebUI Filter для контроля бюджета на основе стоимости моделей.
+    """
+    
+    def __init__(self):
+        self.valves = None
     
     async def inlet(self, body: dict, __user__: Optional[Dict[str, Any]] = None) -> dict:
-        """Проверка лимита перед отправкой запроса"""
+        """Проверка бюджета перед отправкой запроса"""
         try:
-            # Извлекаем данные
-            messages = body.get("messages", [])
-            model = body.get("model", {})
-            
             user_id = __user__.get("id") if __user__ and isinstance(__user__, dict) else None
             if not user_id:
-                log.warning("No user ID in request, skipping limit check")
+                log.warning("No user ID, skipping budget check")
                 return body
             
-            # Получаем имя модели
+            # Получить модель
+            model = body.get("model", {})
             model_name = model.get("id", "unknown") if isinstance(model, dict) else str(model)
             
-            # Оценка токенов в запросе
-            estimated_tokens = estimate_tokens(messages)
+            # Оценить входные токены
+            messages = body.get("messages", [])
+            input_tokens = estimate_tokens(messages)
             
-            # Получение эффективного лимита (с учётом модели)
-            limit, current, reset_date, source = get_effective_limit(user_id, model_name)
+            # Получить цены модели
+            input_price, output_price, _ = get_model_pricing(model_name)
             
-            # Проверка лимита (если он не безлимитный)
-            if limit is not None:
-                if current + estimated_tokens > limit:
-                    error_msg = (
-                        f"Monthly token limit exceeded for model '{model_name}'. "
-                        f"Used: {current:,}/{limit:,} tokens. "
-                        f"Reset date: {reset_date}. "
-                        f"Request would use ~{estimated_tokens:,} tokens. "
-                        f"(Limit source: {source})"
-                    )
-                    log.warning(f"Token limit exceeded for user {user_id}: {error_msg}")
-                    raise Exception(error_msg)
-                
-                log.info(f"User {user_id} using {model_name}: {current:,}/{limit:,} tokens, request approved (~{estimated_tokens:,} estimated, source: {source})")
-            else:
-                log.info(f"User {user_id} using {model_name}: UNLIMITED tokens (source: {source})")
+            # Проверка на бесплатную модель (Ollama и т.д.)
+            if input_price == 0.0 and output_price == 0.0:
+                log.info(f"Model {model_name} is free, no budget check needed")
+                return body
             
+            # Получить бюджет пользователя
+            budget, spent, reset_date = get_user_budget(user_id)
+            
+            # Оценить стоимость запроса (предполагаем output ≈ input)
+            estimated_cost = calculate_cost(input_tokens, input_tokens, model_name)
+            
+            # Проверить бюджет
+            if spent + estimated_cost > budget:
+                error_msg = (
+                    f"Monthly budget exceeded for model '{model_name}'. "
+                    f"Spent: ${spent:.2f}/${budget:.2f}. "
+                    f"Reset date: {reset_date}. "
+                    f"Estimated request cost: ${estimated_cost:.4f}."
+                )
+                log.warning(error_msg)
+                raise Exception(error_msg)
+            
+            log.info(f"Budget OK: ${spent:.2f}/${budget:.2f} (est. +${estimated_cost:.4f})")
             return body
             
         except Exception as e:
-            # Если это наше исключение о лимите, пробрасываем дальше
-            if "token limit exceeded" in str(e).lower():
+            if "budget exceeded" in str(e).lower():
                 raise
-            # Для других ошибок логируем и пропускаем запрос
-            log.error(f"Error in inlet filter: {e}")
+            log.error(f"Error in inlet: {e}")
             return body
     
     async def outlet(self, body: dict, __user__: Optional[Dict[str, Any]] = None) -> dict:
-        """Подсчёт токенов после получения ответа"""
+        """Подсчёт фактической стоимости после получения ответа"""
         try:
             user_id = __user__.get("id") if __user__ and isinstance(__user__, dict) else None
             if not user_id:
-                log.warning("No user ID in outlet, skipping token counting")
+                log.warning("No user ID in outlet")
                 return body
             
-            # Подсчёт токенов из ответа
-            tokens_used = count_tokens_from_response(body)
+            # Получить модель
+            model = body.get("model", {})
+            model_name = model.get("id", "unknown") if isinstance(model, dict) else str(model)
             
-            if tokens_used > 0:
-                model = body.get("model", {})
-                model_name = model.get("id", "unknown") if isinstance(model, dict) else str(model)
-                update_user_usage(user_id, tokens_used, model_name)
-                log.info(f"✅ User {user_id[:8]}... used {tokens_used:,} tokens for model {model_name}")
-            else:
-                log.warning(f"⚠️ Could not determine token usage for user {user_id[:8]}...")
-                log.debug(f"Body keys: {list(body.keys())}")
+            # Получить количество токенов
+            input_tokens, output_tokens = count_tokens_from_response(body)
             
-            return body
+            if input_tokens == 0 and output_tokens == 0:
+                log.warning("No tokens found in response, skipping cost update")
+                return body
+            
+            # Рассчитать стоимость
+            cost = calculate_cost(input_tokens, output_tokens, model_name)
+            
+            # Проверка на бесплатную модель
+            if cost == 0.0:
+                log.info(f"Model {model_name} is free, no cost update")
+                return body
+            
+            # Обновить расходы
+            request_id = body.get("id", None)
+            update_user_spending(user_id, cost, model_name, input_tokens, output_tokens, request_id)
+            
+            log.info(f"Recorded: {user_id} spent ${cost:.6f} on {model_name}")
             
         except Exception as e:
-            log.error(f"❌ Error in outlet filter: {e}", exc_info=True)
-            # Не блокируем ответ при ошибке подсчёта
-            return body
+            log.error(f"Error in outlet: {e}")
+        
+        return body
 

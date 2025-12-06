@@ -5,17 +5,18 @@
 ## [*] Возможности
 
 ```
+[+] Cost-based бюджетирование ($USD вместо токенов) ⭐ NEW v3.0
+[+] Актуальные цены моделей (декабрь 2025) ⭐ NEW
 [+] Автоматический подсчёт токенов через Filter Function
-[+] Месячные лимиты для каждого пользователя
-[+] Лимиты по моделям (GPT, DeepSeek, Ollama и др.) ⭐ NEW
-[+] Безлимитные локальные модели ⭐ NEW
-[+] Wildcards поддержка (gpt-*, ollama/*, *) ⭐ NEW
+[+] Месячные бюджеты для каждого пользователя
+[+] Индивидуальные цены для моделей (GPT-5, Claude 4, DeepSeek, Gemini 3)
+[+] Wildcards поддержка (gpt-5*, claude-*, deepseek*, *)
 [+] Автоматический сброс счётчиков в начале месяца
-[+] Веб-интерфейс для управления лимитами
+[+] Веб-интерфейс для управления бюджетами и ценами
 [+] REST API для интеграции и управления
-[+] Детальная статистика использования токенов
-[+] Статистика по моделям ⭐ NEW
-[+] Настраиваемый дефолтный лимит для новых пользователей
+[+] Детальная статистика использования с разбивкой по моделям
+[+] Графики расходов и использования
+[+] Настраиваемый дефолтный бюджет для новых пользователей
 ```
 
 ## [#] Архитектура
@@ -196,13 +197,13 @@ npm run build
 
 ### token_limits
 
-Хранит лимиты и текущее использование для каждого пользователя:
+Хранит бюджеты и текущие расходы для каждого пользователя (cost-based):
 
 ```sql
 CREATE TABLE token_limits (
     user_id TEXT PRIMARY KEY,
-    monthly_limit BIGINT NOT NULL DEFAULT 1000000,
-    current_month_tokens BIGINT DEFAULT 0,
+    monthly_budget REAL NOT NULL DEFAULT 2.0,  -- Месячный бюджет в USD
+    current_month_spent REAL DEFAULT 0.0,      -- Потрачено в этом месяце (USD)
     reset_date DATE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -211,14 +212,16 @@ CREATE TABLE token_limits (
 
 ### token_usage
 
-Детальная статистика использования токенов:
+Детальная статистика использования с разбивкой по токенам и стоимости:
 
 ```sql
 CREATE TABLE token_usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
     timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    tokens_used INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,        -- Входные токены
+    output_tokens INTEGER NOT NULL,       -- Выходные токены
+    cost_usd REAL NOT NULL,               -- Стоимость запроса в USD
     model_name TEXT,
     request_id TEXT
 );
@@ -236,34 +239,36 @@ CREATE TABLE token_budget_config (
 );
 ```
 
-### model_limits (NEW)
+### model_pricing
 
-Правила лимитов для разных моделей:
+Таблица цен для разных моделей (cost-based система):
 
 ```sql
-CREATE TABLE model_limits (
+CREATE TABLE model_pricing (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    model_pattern TEXT NOT NULL UNIQUE,
-    monthly_limit BIGINT,                     -- NULL = безлимит
+    model_pattern TEXT UNIQUE NOT NULL,
+    input_price_per_1m REAL NOT NULL,   -- Цена за 1M входных токенов (USD)
+    output_price_per_1m REAL NOT NULL,  -- Цена за 1M выходных токенов (USD)
     description TEXT,
-    priority INTEGER DEFAULT 100,             -- Меньше = выше приоритет
+    priority INTEGER DEFAULT 50,        -- Больше = выше приоритет
     is_active BOOLEAN DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-**Дефолтные правила:**
+**Актуальные цены (декабрь 2025):**
 
-| Pattern       | Limit       | Description                    |
-|---------------|-------------|--------------------------------|
-| gpt-4*        | 500,000     | GPT-4 модели (строгий лимит)   |
-| gpt-5*        | 500,000     | GPT-5 модели (строгий лимит)   |
-| deepseek-*    | 2,000,000   | DeepSeek (дешевле GPT)         |
-| ollama/*      | NULL        | Локальные модели (безлимит)    |
-| */llama*      | NULL        | Все Llama модели (безлимит)    |
-| gemini-*      | 1,500,000   | Google Gemini                  |
-| *             | 1,000,000   | Дефолт для всех остальных      |
+| Pattern          | Input ($/1M) | Output ($/1M) | Description                |
+|------------------|--------------|---------------|----------------------------|
+| gpt-5.1*         | 3.00         | 12.00         | GPT-5.1 - Latest flagship  |
+| gpt-5            | 1.25         | 10.00         | GPT-5 - Flagship model     |
+| gpt-5-nano*      | 0.05         | 0.40          | GPT-5-nano - Ultra cheap   |
+| claude-opus-4.1* | 15.00        | 75.00         | Claude Opus 4.1 - Premium  |
+| claude-sonnet-4* | 3.00         | 15.00         | Claude Sonnet 4            |
+| deepseek-r1*     | 0.55         | 2.19          | DeepSeek-R1 - Best price   |
+| gemini-3.0-pro*  | 5.00         | 25.00         | Gemini 3.0 Pro             |
+| *                | 1.00         | 3.00          | Дефолт для неизвестных     |
 
 ## [?] Использование
 
@@ -287,7 +292,11 @@ INFO | function_token_budget_filter:outlet: [OK] User xxx used 150 tokens for mo
 ```bash
 sqlite3 /opt/open-webui/.../webui.db \
   "SELECT datetime(timestamp, 'localtime') as time, 
-          user_id, tokens_used, model_name 
+          user_id, 
+          input_tokens, 
+          output_tokens, 
+          cost_usd, 
+          model_name 
    FROM token_usage 
    ORDER BY timestamp DESC LIMIT 5;"
 ```
@@ -333,22 +342,23 @@ curl -X PUT http://localhost:8000/api/config \
   -d '{"default_monthly_limit": 1500000}'
 ```
 
-### Управление лимитами моделей (NEW)
+### Управление ценами моделей
 
-**Получить список правил:**
+**Получить список актуальных цен:**
 
 ```bash
-curl http://localhost:8000/api/model-limits/ | jq .
+curl http://localhost:8000/api/model-pricing | jq .
 ```
 
-**Создать новое правило:**
+**Создать новое правило цен:**
 
 ```bash
-curl -X POST http://localhost:8000/api/model-limits/ \
+curl -X POST http://localhost:8000/api/model-pricing \
   -H "Content-Type: application/json" \
   -d '{
     "model_pattern": "anthropic/*",
-    "monthly_limit": 1200000,
+    "input_price_per_1m": 3.00,
+    "output_price_per_1m": 15.00,
     "description": "Anthropic Claude модели",
     "priority": 35
   }'
@@ -357,10 +367,11 @@ curl -X POST http://localhost:8000/api/model-limits/ \
 **Обновить правило:**
 
 ```bash
-curl -X PUT http://localhost:8000/api/model-limits/1 \
+curl -X PUT http://localhost:8000/api/model-pricing/1 \
   -H "Content-Type: application/json" \
   -d '{
-    "monthly_limit": 600000,
+    "input_price_per_1m": 2.50,
+    "output_price_per_1m": 12.00,
     "is_active": true
   }'
 ```
@@ -368,40 +379,55 @@ curl -X PUT http://localhost:8000/api/model-limits/1 \
 **Удалить правило:**
 
 ```bash
-curl -X DELETE http://localhost:8000/api/model-limits/5
+curl -X DELETE http://localhost:8000/api/model-pricing/5
 ```
 
-**Статистика по моделям:**
+**Обновление цен моделей (декабрь 2025):**
+
+Для обновления цен до актуальных используйте скрипт:
 
 ```bash
-curl "http://localhost:8000/api/model-limits/stats/by-model?days=30" | jq .
+python3 update_model_pricing_2025.py
+```
+
+Скрипт обновляет цены на:
+- GPT-5.1, GPT-5, GPT-5-mini, GPT-5-nano ($0.05-$12.00)
+- Claude Opus 4.1, Sonnet 4, 3.5 Sonnet ($3.00-$75.00)
+- DeepSeek-R1, DeepSeek-Chat ($0.27-$2.19)
+- Gemini 3.0 Pro, 2.5 Pro, Flash ($0.10-$25.00)
+
+После обновления цен перезапустите Backend API:
+
+```bash
+./service.sh restart
 ```
 
 ### Управление через SQL
 
-**Изменить лимит модели:**
+**Изменить цены модели:**
 
 ```bash
 sqlite3 /path/to/webui.db \
-  "UPDATE model_limits SET monthly_limit = 800000 WHERE model_pattern = 'gpt-4*';"
+  "UPDATE model_pricing SET input_price_per_1m = 2.00, output_price_per_1m = 8.00 
+   WHERE model_pattern = 'gpt-4*';"
 
-# После изменений перезапустите OpenWebUI
-sudo systemctl restart open-webui
+# После изменений перезапустите Backend API
+./service.sh restart
 ```
 
 **Добавить новое правило:**
 
 ```bash
 sqlite3 /path/to/webui.db \
-  "INSERT INTO model_limits (model_pattern, monthly_limit, description, priority)
-   VALUES ('mistral/*', 1500000, 'Mistral модели', 40);"
+  "INSERT INTO model_pricing (model_pattern, input_price_per_1m, output_price_per_1m, description, priority)
+   VALUES ('mistral/*', 1.50, 5.00, 'Mistral модели', 40);"
 ```
 
 **Отключить правило:**
 
 ```bash
 sqlite3 /path/to/webui.db \
-  "UPDATE model_limits SET is_active = 0 WHERE model_pattern = 'gemini-*';"
+  "UPDATE model_pricing SET is_active = 0 WHERE model_pattern = 'gemini-*';"
 ```
 
 ## [~] Утилиты
@@ -422,19 +448,43 @@ python3 init_db.py
 [-] Устанавливает дефолтный лимит 1,000,000 токенов
 ```
 
-### migrate_model_limits.py (NEW)
+### update_model_pricing_2025.py
 
-Скрипт для создания таблицы model_limits и настройки правил:
+Скрипт для обновления цен моделей до актуальных (декабрь 2025):
 
 ```bash
-# Применить миграцию (создать таблицу + дефолтные правила)
-python3 migrate_model_limits.py
-
-# Просмотр текущих правил
-python3 migrate_model_limits.py show
+# Обновить все цены моделей на актуальные
+python3 update_model_pricing_2025.py
 ```
 
-Создаёт 9 дефолтных правил для разных моделей (GPT, DeepSeek, Ollama, и т.д.)
+Скрипт выполняет:
+- Создаёт резервную копию текущих цен
+- Удаляет устаревшие правила (кроме локальных моделей)
+- Добавляет актуальные цены для 20+ моделей:
+  * GPT-5.1, GPT-5, GPT-5-mini, GPT-5-nano
+  * Claude Opus 4.1, Sonnet 4, 3.5 Sonnet, Haiku
+  * DeepSeek-R1, DeepSeek-Chat
+  * Gemini 3.0 Pro, 2.5 Pro, Flash, Flash-Lite
+
+После обновления перезапустите Backend API:
+
+```bash
+./service.sh restart
+```
+
+### migrate_to_cost_based.py
+
+Скрипт миграции с token-based на cost-based систему (выполняется один раз):
+
+```bash
+python3 migrate_to_cost_based.py
+```
+
+Выполняет:
+- Создаёт таблицу model_pricing
+- Конвертирует token_limits → monthly_budget (USD)
+- Обновляет token_usage для хранения стоимости
+- Устанавливает дефолтные цены моделей
 
 ### service.sh
 

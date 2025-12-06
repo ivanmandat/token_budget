@@ -7,7 +7,7 @@ interface ConfigPanelProps {
 
 export const ConfigPanel: React.FC<ConfigPanelProps> = ({ onConfigUpdated }) => {
   const [config, setConfig] = useState<ConfigResponse | null>(null);
-  const [limit, setLimit] = useState('');
+  const [budget, setBudget] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({ onConfigUpdated }) => 
     try {
       const data = await apiService.getConfig();
       setConfig(data);
-      setLimit(data.default_monthly_limit.toString());
+      setBudget(data.default_monthly_budget.toString());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка при загрузке конфигурации');
     } finally {
@@ -36,15 +36,15 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({ onConfigUpdated }) => 
     setError(null);
     setSuccess(false);
 
-    const limitValue = parseInt(limit, 10);
-    if (isNaN(limitValue) || limitValue < 0) {
-      setError('Лимит должен быть неотрицательным числом');
+    const budgetValue = parseFloat(budget);
+    if (isNaN(budgetValue) || budgetValue < 0) {
+      setError('Бюджет должен быть неотрицательным числом');
       return;
     }
 
     setSaving(true);
     try {
-      await apiService.updateConfig(limitValue);
+      await apiService.updateConfig(budgetValue);
       setSuccess(true);
       await loadConfig();
       if (onConfigUpdated) {
@@ -71,20 +71,21 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({ onConfigUpdated }) => 
       <h3 className="text-lg font-medium mb-4">Настройки системы</h3>
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <label htmlFor="defaultLimit" className="block text-sm font-medium text-gray-700 mb-2">
-            Дефолтный месячный лимит для новых пользователей
+          <label htmlFor="defaultBudget" className="block text-sm font-medium text-gray-700 mb-2">
+            Дефолтный месячный бюджет для новых пользователей (USD)
           </label>
           <input
             type="number"
-            id="defaultLimit"
-            value={limit}
-            onChange={(e) => setLimit(e.target.value)}
+            step="0.01"
+            id="defaultBudget"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
             min="0"
             required
           />
           <p className="mt-1 text-sm text-gray-500">
-            Этот лимит будет автоматически установлен для всех новых пользователей
+            Этот бюджет будет автоматически установлен для всех новых пользователей (например, $20.00)
           </p>
         </div>
 

@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-// Используем относительный путь для работы через Vite proxy
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+// API через nginx proxy (/tb-api/ -> localhost:8000/api/)
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/tb-api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -14,51 +14,90 @@ export interface UserStats {
   user_id: string;
   email?: string;
   name?: string;
-  monthly_limit: number;
-  current_month_tokens: number;
+  monthly_budget: number;  // USD
+  current_month_spent: number;  // USD
   reset_date: string;
   usage_percentage: number;
 }
 
 export interface UpdateLimitRequest {
-  monthly_limit: number;
+  monthly_budget: number;  // USD
 }
 
 export interface ConfigResponse {
-  default_monthly_limit: number;
+  default_monthly_budget: number;  // USD
 }
 
 export interface UpdateConfigRequest {
-  default_monthly_limit: number;
+  default_monthly_budget: number;  // USD
 }
 
 export interface UsageStat {
   date: string;
-  total_tokens: number;
+  total_cost: number;  // USD
+  total_tokens?: number;  // Optional for backwards compatibility
   model_name?: string;
+}
+
+export interface ModelStat {
+  model_name: string;
+  request_count: number;
+  total_tokens: number;
+  total_cost: number;
 }
 
 export interface UserStatsResponse {
   user_id: string;
   period_days: number;
   daily_stats: UsageStat[];
+  model_stats: ModelStat[];  // Добавлено!
   summary: {
     current_month: {
-      total_tokens: number;
+      total_cost?: number;
+      total_tokens?: number;
       request_count: number;
       models_count: number;
     };
     last_30_days: {
-      total_tokens: number;
+      total_cost?: number;
+      total_tokens?: number;
       request_count: number;
     };
   };
 }
 
+export interface ModelPricing {
+  id: number;
+  model_pattern: string;
+  input_price_per_1m: number;  // USD per 1M tokens
+  output_price_per_1m: number;  // USD per 1M tokens
+  priority: number;
+  is_active: boolean;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateModelPricingRequest {
+  model_pattern: string;
+  input_price_per_1m: number;
+  output_price_per_1m: number;
+  priority?: number;
+  description?: string | null;
+}
+
+export interface UpdateModelPricingRequest {
+  input_price_per_1m?: number;
+  output_price_per_1m?: number;
+  priority?: number;
+  is_active?: boolean;
+  description?: string | null;
+}
+
 export const apiService = {
   // Users
   async getUsers(): Promise<UserStats[]> {
-    const response = await api.get<UserStats[]>('/api/users');
+    const response = await api.get<UserStats[]>('users');
     return response.data;
   },
 
@@ -67,8 +106,8 @@ export const apiService = {
     return response.data;
   },
 
-  async updateUserLimit(userId: string, limit: number): Promise<void> {
-    await api.put(`/api/users/${userId}/limit`, { monthly_limit: limit });
+  async updateUserLimit(userId: string, budget: number): Promise<void> {
+    await api.put(`/users/${userId}/limit`, { monthly_budget: budget });
   },
 
   async getUserStats(userId: string, days: number = 30): Promise<UserStatsResponse> {
@@ -80,17 +119,37 @@ export const apiService = {
 
   // Config
   async getConfig(): Promise<ConfigResponse> {
-    const response = await api.get<ConfigResponse>('/api/config');
+    const response = await api.get<ConfigResponse>('config');
     return response.data;
   },
 
-  async updateConfig(defaultLimit: number): Promise<void> {
-    await api.put('/api/config', { default_monthly_limit: defaultLimit });
+  async updateConfig(defaultBudget: number): Promise<void> {
+    await api.put('config', { default_monthly_budget: defaultBudget });
   },
 
   // Sync
   async syncUsers(): Promise<void> {
-    await api.post('/api/sync');
+    await api.post('sync');
+  },
+
+  // Model Pricing
+  async getModelPricing(): Promise<ModelPricing[]> {
+    const response = await api.get<ModelPricing[]>('model-pricing/');
+    return response.data;
+  },
+
+  async createModelPricing(data: CreateModelPricingRequest): Promise<ModelPricing> {
+    const response = await api.post<ModelPricing>('model-pricing/', data);
+    return response.data;
+  },
+
+  async updateModelPricing(id: number, data: UpdateModelPricingRequest): Promise<ModelPricing> {
+    const response = await api.put<ModelPricing>(`/api/model-pricing/${id}/`, data);
+    return response.data;
+  },
+
+  async deleteModelPricing(id: number): Promise<void> {
+    await api.delete(`/model-pricing/${id}/`);
   },
 };
 

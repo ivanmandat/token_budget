@@ -63,16 +63,16 @@ async def get_users():
         user_id = limit["user_id"]
         user_info = users_dict.get(user_id, {})
         
-        monthly_limit = limit["monthly_limit"]
-        current = limit["current_month_tokens"]
-        usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+        monthly_budget = limit["monthly_budget"]
+        current_spent = limit["current_month_spent"]
+        usage_percentage = (current_spent / monthly_budget * 100) if monthly_budget > 0 else 0
         
         result.append(UserStats(
             user_id=user_id,
             email=user_info.get("email"),
             name=user_info.get("name"),
-            monthly_limit=monthly_limit,
-            current_month_tokens=current,
+            monthly_budget=monthly_budget,
+            current_month_spent=current_spent,
             reset_date=limit["reset_date"],
             usage_percentage=round(usage_percentage, 2)
         ))
@@ -82,26 +82,26 @@ async def get_users():
 
 @router.get("/{user_id}/limit", response_model=UserStats)
 async def get_user_limit_endpoint(user_id: str):
-    """Получить лимит конкретного пользователя"""
+    """Получить бюджет конкретного пользователя"""
     limit = get_user_limit(user_id)
     
     if not limit:
-        raise HTTPException(status_code=404, detail="User limit not found")
+        raise HTTPException(status_code=404, detail="User budget not found")
     
     # Получаем информацию о пользователе из OpenWebUI
     users = await get_openwebui_users()
     user_info = next((u for u in users if u.get("id") == user_id), {})
     
-    monthly_limit = limit["monthly_limit"]
-    current = limit["current_month_tokens"]
-    usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+    monthly_budget = limit["monthly_budget"]
+    current_spent = limit["current_month_spent"]
+    usage_percentage = (current_spent / monthly_budget * 100) if monthly_budget > 0 else 0
     
     return UserStats(
         user_id=user_id,
         email=user_info.get("email"),
         name=user_info.get("name"),
-        monthly_limit=monthly_limit,
-        current_month_tokens=current,
+        monthly_budget=monthly_budget,
+        current_month_spent=current_spent,
         reset_date=limit["reset_date"],
         usage_percentage=round(usage_percentage, 2)
     )
@@ -109,16 +109,16 @@ async def get_user_limit_endpoint(user_id: str):
 
 @router.put("/{user_id}/limit")
 async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
-    """Обновить лимит пользователя"""
-    if request.monthly_limit < 0:
-        raise HTTPException(status_code=400, detail="Monthly limit must be non-negative")
+    """Обновить бюджет пользователя"""
+    if request.monthly_budget < 0:
+        raise HTTPException(status_code=400, detail="Monthly budget must be non-negative")
     
-    update_user_limit(user_id, request.monthly_limit)
+    update_user_limit(user_id, request.monthly_budget)
     
     return {
         "status": "success",
         "user_id": user_id,
-        "new_limit": request.monthly_limit
+        "new_budget": request.monthly_budget
     }
 
 

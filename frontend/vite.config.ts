@@ -3,8 +3,16 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  base: '/budget/',
   server: {
     port: 3000,
+    host: '0.0.0.0',
+    allowedHosts: [
+      'llm.krit.pro',
+      'localhost',
+      '127.0.0.1',
+      '10.118.133.145'
+    ],
     proxy: {
       '/api': {
         target: 'http://localhost:8000',

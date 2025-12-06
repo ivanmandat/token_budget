@@ -49,7 +49,7 @@ async def get_users():
     
     try:
         cursor.execute("""
-            SELECT user_id, monthly_limit, current_month_tokens, reset_date
+            SELECT user_id, monthly_budget, current_month_spent, reset_date
             FROM token_limits
         """)
         
@@ -60,16 +60,16 @@ async def get_users():
             user_id = limit["user_id"]
             user_info = users_dict.get(user_id, {})
             
-            monthly_limit = limit["monthly_limit"]
-            current = limit["current_month_tokens"]
-            usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+            monthly_budget = limit["monthly_budget"]
+            current_spent = limit["current_month_spent"]
+            usage_percentage = (current_spent / monthly_budget * 100) if monthly_budget > 0 else 0
             
             result.append(UserStats(
                 user_id=user_id,
                 email=user_info.get("email"),
                 name=user_info.get("name"),
-                monthly_limit=monthly_limit,
-                current_month_tokens=current,
+                monthly_budget=monthly_budget,
+                current_month_spent=current_spent,
                 reset_date=limit["reset_date"],
                 usage_percentage=round(usage_percentage, 2)
             ))
@@ -84,7 +84,7 @@ async def get_users():
 
 @router.get("/{user_id}/limit", response_model=UserStats)
 async def get_user_limit_endpoint(user_id: str):
-    """Получить лимит конкретного пользователя"""
+    """Получить бюджет конкретного пользователя"""
     users = get_users_from_db()
     user_info = next((u for u in users if u.get("id") == user_id), {})
     
@@ -93,7 +93,7 @@ async def get_user_limit_endpoint(user_id: str):
     
     try:
         cursor.execute("""
-            SELECT user_id, monthly_limit, current_month_tokens, reset_date
+            SELECT user_id, monthly_budget, current_month_spent, reset_date
             FROM token_limits 
             WHERE user_id = ?
         """, (user_id,))
@@ -101,18 +101,18 @@ async def get_user_limit_endpoint(user_id: str):
         limit = cursor.fetchone()
         
         if not limit:
-            raise HTTPException(status_code=404, detail="User limit not found")
+            raise HTTPException(status_code=404, detail="User budget not found")
         
-        monthly_limit = limit["monthly_limit"]
-        current = limit["current_month_tokens"]
-        usage_percentage = (current / monthly_limit * 100) if monthly_limit > 0 else 0
+        monthly_budget = limit["monthly_budget"]
+        current_spent = limit["current_month_spent"]
+        usage_percentage = (current_spent / monthly_budget * 100) if monthly_budget > 0 else 0
         
         return UserStats(
             user_id=user_id,
             email=user_info.get("email"),
             name=user_info.get("name"),
-            monthly_limit=monthly_limit,
-            current_month_tokens=current,
+            monthly_budget=monthly_budget,
+            current_month_spent=current_spent,
             reset_date=limit["reset_date"],
             usage_percentage=round(usage_percentage, 2)
         )
@@ -122,9 +122,9 @@ async def get_user_limit_endpoint(user_id: str):
 
 @router.put("/{user_id}/limit")
 async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
-    """Обновить лимит пользователя"""
-    if request.monthly_limit < 0:
-        raise HTTPException(status_code=400, detail="Monthly limit must be non-negative")
+    """Обновить бюджет пользователя"""
+    if request.monthly_budget < 0:
+        raise HTTPException(status_code=400, detail="Monthly budget must be non-negative")
     
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -132,9 +132,9 @@ async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
     try:
         cursor.execute("""
             UPDATE token_limits 
-            SET monthly_limit = ?, updated_at = CURRENT_TIMESTAMP
+            SET monthly_budget = ?, updated_at = CURRENT_TIMESTAMP
             WHERE user_id = ?
-        """, (request.monthly_limit, user_id))
+        """, (request.monthly_budget, user_id))
         
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="User not found")
@@ -144,7 +144,7 @@ async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
         return {
             "status": "success",
             "user_id": user_id,
-            "new_limit": request.monthly_limit
+            "new_budget": request.monthly_budget
         }
     except sqlite3.Error as e:
         conn.rollback()
@@ -168,7 +168,8 @@ async def get_user_stats_endpoint(user_id: str, days: int = 30):
         cursor.execute("""
             SELECT 
                 DATE(timestamp) as date,
-                SUM(tokens_used) as total_tokens,
+                SUM(cost_usd) as total_cost,
+                SUM(input_tokens + output_tokens) as total_tokens,
                 model_name
             FROM token_usage
             WHERE user_id = ? 
@@ -179,10 +180,27 @@ async def get_user_stats_endpoint(user_id: str, days: int = 30):
         
         daily_stats = [dict(row) for row in cursor.fetchall()]
         
+        # Статистика по моделям (с правильным подсчётом запросов!)
+        cursor.execute("""
+            SELECT 
+                model_name,
+                COUNT(*) as request_count,
+                SUM(input_tokens + output_tokens) as total_tokens,
+                SUM(cost_usd) as total_cost
+            FROM token_usage
+            WHERE user_id = ?
+                AND timestamp >= datetime('now', '-' || ? || ' days')
+            GROUP BY model_name
+            ORDER BY total_cost DESC
+        """, (user_id, days))
+        
+        model_stats = [dict(row) for row in cursor.fetchall()]
+        
         # Сводка за текущий месяц
         cursor.execute("""
             SELECT 
-                SUM(tokens_used) as total_tokens,
+                SUM(cost_usd) as total_cost,
+                SUM(input_tokens + output_tokens) as total_tokens,
                 COUNT(*) as request_count,
                 COUNT(DISTINCT model_name) as models_count
             FROM token_usage
@@ -195,7 +213,8 @@ async def get_user_stats_endpoint(user_id: str, days: int = 30):
         # Сводка за последние 30 дней
         cursor.execute("""
             SELECT 
-                SUM(tokens_used) as total_tokens,
+                SUM(cost_usd) as total_cost,
+                SUM(input_tokens + output_tokens) as total_tokens,
                 COUNT(*) as request_count
             FROM token_usage
             WHERE user_id = ?
@@ -208,6 +227,7 @@ async def get_user_stats_endpoint(user_id: str, days: int = 30):
             "user_id": user_id,
             "period_days": days,
             "daily_stats": daily_stats,
+            "model_stats": model_stats,
             "summary": {
                 "current_month": current_month,
                 "last_30_days": last_30_days

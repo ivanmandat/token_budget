@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+venv/
+env/
+
+# Node
+node_modules/
+dist/
+*.log
+npm-debug.log*
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+/tmp/
+
+# Environment
+.env
+.env.local
+env.txt
+
+# Backup files
+*.backup
+*.bak
+*_backup_*
+
+# OS
+.DS_Store
+Thumbs.db
+

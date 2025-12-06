@@ -7,17 +7,22 @@ interface StatsChartProps {
 }
 
 export const StatsChart: React.FC<StatsChartProps> = ({ data }) => {
-  // Группируем данные по дате, суммируя токены
+  // Группируем данные по дате, суммируя стоимость и токены
   const chartData = data.reduce((acc, item) => {
     const date = item.date;
     const existing = acc.find((d) => d.date === date);
     if (existing) {
-      existing.tokens += item.total_tokens;
+      existing.cost += item.total_cost || 0;
+      existing.tokens += item.total_tokens || 0;
     } else {
-      acc.push({ date, tokens: item.total_tokens });
+      acc.push({ 
+        date, 
+        cost: item.total_cost || 0,
+        tokens: item.total_tokens || 0
+      });
     }
     return acc;
-  }, [] as { date: string; tokens: number }[]);
+  }, [] as { date: string; cost: number; tokens: number }[]);
 
   // Сортируем по дате
   chartData.sort((a, b) => a.date.localeCompare(b.date));
@@ -28,8 +33,7 @@ export const StatsChart: React.FC<StatsChartProps> = ({ data }) => {
   };
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h3 className="text-lg font-medium mb-4">Использование токенов по дням</h3>
+    <div className="bg-white p-6 rounded-lg border border-gray-200">
       <ResponsiveContainer width="100%" height={300}>
         <LineChart data={chartData}>
           <CartesianGrid strokeDasharray="3 3" />
@@ -40,18 +44,45 @@ export const StatsChart: React.FC<StatsChartProps> = ({ data }) => {
             textAnchor="end"
             height={80}
           />
-          <YAxis tickFormatter={(value) => value.toLocaleString('ru-RU')} />
+          <YAxis 
+            yAxisId="left"
+            tickFormatter={(value) => `$${value.toFixed(3)}`}
+            label={{ value: 'Стоимость (USD)', angle: -90, position: 'insideLeft' }}
+          />
+          <YAxis 
+            yAxisId="right" 
+            orientation="right"
+            tickFormatter={(value) => value.toLocaleString('ru-RU')}
+            label={{ value: 'Токены', angle: 90, position: 'insideRight' }}
+          />
           <Tooltip
-            formatter={(value: number) => value.toLocaleString('ru-RU')}
+            formatter={(value: number, name: string) => {
+              if (name === 'Стоимость') {
+                return [`$${value.toFixed(6)}`, name];
+              }
+              return [value.toLocaleString('ru-RU'), name];
+            }}
             labelFormatter={(label) => formatDate(label)}
           />
           <Legend />
           <Line
+            yAxisId="left"
+            type="monotone"
+            dataKey="cost"
+            stroke="#10B981"
+            strokeWidth={3}
+            name="Стоимость"
+            dot={{ r: 4 }}
+          />
+          <Line
+            yAxisId="right"
             type="monotone"
             dataKey="tokens"
-            stroke="#4F46E5"
+            stroke="#6366F1"
             strokeWidth={2}
             name="Токены"
+            dot={{ r: 3 }}
+            strokeDasharray="5 5"
           />
         </LineChart>
       </ResponsiveContainer>

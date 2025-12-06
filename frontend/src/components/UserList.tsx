@@ -8,8 +8,13 @@ interface UserListProps {
 }
 
 export const UserList: React.FC<UserListProps> = ({ users, onEditLimit, onViewStats }) => {
-  const formatNumber = (num: number): string => {
-    return new Intl.NumberFormat('ru-RU').format(num);
+  const formatMoney = (amount: number): string => {
+    return new Intl.NumberFormat('ru-RU', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(amount);
   };
 
   const getUsageColor = (percentage: number): string => {
@@ -30,10 +35,10 @@ export const UserList: React.FC<UserListProps> = ({ users, onEditLimit, onViewSt
               Email
             </th>
             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-              Лимит
+              Бюджет/месяц
             </th>
             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-              Использовано
+              Потрачено
             </th>
             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
               Процент
@@ -58,11 +63,11 @@ export const UserList: React.FC<UserListProps> = ({ users, onEditLimit, onViewSt
                 <div className="text-sm text-gray-500">{user.email || '-'}</div>
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
-                <div className="text-sm text-gray-900">{formatNumber(user.monthly_limit)}</div>
+                <div className="text-sm font-semibold text-gray-900">{formatMoney(user.monthly_budget)}</div>
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
                 <div className="text-sm text-gray-900">
-                  {formatNumber(user.current_month_tokens)}
+                  {formatMoney(user.current_month_spent)}
                 </div>
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
@@ -78,7 +83,7 @@ export const UserList: React.FC<UserListProps> = ({ users, onEditLimit, onViewSt
                   onClick={() => onEditLimit(user.user_id)}
                   className="text-indigo-600 hover:text-indigo-900 mr-4"
                 >
-                  Изменить лимит
+                  Изменить бюджет
                 </button>
                 <button
                   onClick={() => onViewStats(user.user_id)}
