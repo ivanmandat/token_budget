@@ -111,7 +111,7 @@ export const apiService = {
   },
 
   async getUserStats(userId: string, days: number = 30): Promise<UserStatsResponse> {
-    const response = await api.get<UserStatsResponse>(`/api/users/${userId}/stats`, {
+    const response = await api.get<UserStatsResponse>(`/users/${userId}/stats`, {
       params: { days },
     });
     return response.data;

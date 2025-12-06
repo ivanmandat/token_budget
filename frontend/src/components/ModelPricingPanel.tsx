@@ -7,6 +7,16 @@ export const ModelPricingPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [isDark, setIsDark] = useState(document.documentElement.classList.contains('dark'));
+
+  // Следим за изменениями темы
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains('dark'));
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   // Form state
   const [formData, setFormData] = useState<CreateModelPricingRequest>({
@@ -105,15 +115,16 @@ export const ModelPricingPanel: React.FC = () => {
     return formatPrice(avg);
   };
 
-  if (loading) return <div style={{ padding: '20px' }}>Загрузка цен моделей...</div>;
+  if (loading) return <div style={{ padding: '20px' }} className="text-gray-900 dark:text-gray-100">Загрузка цен моделей...</div>;
 
   return (
     <div style={{ 
-      backgroundColor: '#ffffff', 
+      backgroundColor: isDark ? '#1f2937' : '#ffffff', 
       borderRadius: '8px', 
       padding: '24px', 
-      boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-      marginBottom: '20px'
+      boxShadow: isDark ? '0 2px 8px rgba(0,0,0,0.3)' : '0 2px 8px rgba(0,0,0,0.1)',
+      marginBottom: '20px',
+      transition: 'all 0.3s'
     }}>
       <div style={{ 
         display: 'flex', 
@@ -121,7 +132,7 @@ export const ModelPricingPanel: React.FC = () => {
         alignItems: 'center', 
         marginBottom: '20px' 
       }}>
-        <h3 style={{ margin: 0, fontSize: '20px', fontWeight: 600 }}>
+        <h3 style={{ margin: 0, fontSize: '20px', fontWeight: 600, color: isDark ? '#f3f4f6' : '#111827' }}>
           💰 Цены моделей
         </h3>
         <button
@@ -154,10 +165,11 @@ export const ModelPricingPanel: React.FC = () => {
 
       {showAddForm && (
         <form onSubmit={handleSubmit} style={{ 
-          backgroundColor: '#f8f9fa', 
+          backgroundColor: isDark ? '#374151' : '#f8f9fa', 
           padding: '20px', 
           borderRadius: '6px', 
-          marginBottom: '20px' 
+          marginBottom: '20px',
+          transition: 'background-color 0.3s'
         }}>
           <h4 style={{ marginTop: 0 }}>{editingId ? 'Редактировать' : 'Добавить'} правило</h4>
           
@@ -315,10 +327,17 @@ export const ModelPricingPanel: React.FC = () => {
       <table style={{ 
         width: '100%', 
         borderCollapse: 'collapse',
-        fontSize: '14px'
+        fontSize: '14px',
+        backgroundColor: isDark ? '#374151' : '#ffffff',
+        color: isDark ? '#f3f4f6' : '#111827',
+        transition: 'all 0.3s'
       }}>
         <thead>
-          <tr style={{ backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6' }}>
+          <tr style={{ 
+            backgroundColor: isDark ? '#4b5563' : '#f8f9fa', 
+            borderBottom: isDark ? '2px solid #6b7280' : '2px solid #dee2e6',
+            transition: 'all 0.3s'
+          }}>
             <th style={{ padding: '12px', textAlign: 'left' }}>Статус</th>
             <th style={{ padding: '12px', textAlign: 'left' }}>Паттерн модели</th>
             <th style={{ padding: '12px', textAlign: 'right' }}>Input ($/1M)</th>
@@ -340,7 +359,10 @@ export const ModelPricingPanel: React.FC = () => {
             pricing
               .sort((a, b) => b.priority - a.priority)
               .map((price) => (
-                <tr key={price.id} style={{ borderBottom: '1px solid #dee2e6' }}>
+                <tr key={price.id} style={{ 
+                  borderBottom: isDark ? '1px solid #4b5563' : '1px solid #dee2e6',
+                  transition: 'background-color 0.2s'
+                }}>
                   <td style={{ padding: '12px' }}>
                     <button
                       onClick={() => toggleActive(price)}
@@ -359,10 +381,12 @@ export const ModelPricingPanel: React.FC = () => {
                   </td>
                   <td style={{ padding: '12px' }}>
                     <code style={{ 
-                      backgroundColor: '#f8f9fa', 
+                      backgroundColor: isDark ? '#4b5563' : '#f8f9fa',
+                      color: isDark ? '#fbbf24' : '#1f2937',
                       padding: '2px 6px', 
                       borderRadius: '3px',
-                      fontSize: '13px'
+                      fontSize: '13px',
+                      fontWeight: 500
                     }}>
                       {price.model_pattern}
                     </code>
@@ -378,15 +402,17 @@ export const ModelPricingPanel: React.FC = () => {
                   </td>
                   <td style={{ padding: '12px', textAlign: 'center' }}>
                     <span style={{ 
-                      backgroundColor: '#e9ecef', 
+                      backgroundColor: isDark ? '#4b5563' : '#e9ecef',
+                      color: isDark ? '#a5f3fc' : '#1f2937',
                       padding: '2px 8px', 
                       borderRadius: '12px',
-                      fontSize: '12px'
+                      fontSize: '12px',
+                      fontWeight: 500
                     }}>
                       {price.priority}
                     </span>
                   </td>
-                  <td style={{ padding: '12px', color: '#6c757d', fontSize: '13px' }}>
+                  <td style={{ padding: '12px', color: isDark ? '#d1d5db' : '#6c757d', fontSize: '13px' }}>
                     {price.description || '—'}
                   </td>
                   <td style={{ padding: '12px' }}>
@@ -432,10 +458,11 @@ export const ModelPricingPanel: React.FC = () => {
       <div style={{ 
         marginTop: '16px', 
         padding: '12px', 
-        backgroundColor: '#e7f3ff', 
+        backgroundColor: isDark ? '#1e3a5f' : '#e7f3ff', 
         borderRadius: '4px',
         fontSize: '13px',
-        color: '#004085'
+        color: isDark ? '#93c5fd' : '#004085',
+        transition: 'all 0.3s'
       }}>
         <strong>💡 Как это работает (как в Cursor):</strong>
         <ul style={{ marginTop: '8px', marginBottom: 0, paddingLeft: '20px' }}>
@@ -451,10 +478,11 @@ export const ModelPricingPanel: React.FC = () => {
       <div style={{ 
         marginTop: '12px', 
         padding: '12px', 
-        backgroundColor: '#fff3cd', 
+        backgroundColor: isDark ? '#78350f' : '#fff3cd', 
         borderRadius: '4px',
         fontSize: '13px',
-        color: '#856404'
+        color: isDark ? '#fde68a' : '#856404',
+        transition: 'all 0.3s'
       }}>
         <strong>📊 Примеры актуальных цен (декабрь 2025):</strong>
         <ul style={{ marginTop: '8px', marginBottom: 0, paddingLeft: '20px' }}>

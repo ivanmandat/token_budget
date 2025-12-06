@@ -306,22 +306,35 @@ class Filter:
             
             # Проверить бюджет
             if spent + estimated_cost > budget:
+                # Получить цену текущей модели для информации
+                input_price, output_price, _ = get_model_pricing(model_name)
+                
                 error_msg = (
-                    f"Monthly budget exceeded for model '{model_name}'. "
-                    f"Spent: ${spent:.2f}/${budget:.2f}. "
-                    f"Reset date: {reset_date}. "
-                    f"Estimated request cost: ${estimated_cost:.4f}."
+                    f"⚠️ Месячный бюджет превышен!\n\n"
+                    f"💰 Бюджет: ${budget:.2f}/месяц\n"
+                    f"📊 Потрачено: ${spent:.2f} ({(spent/budget*100):.1f}%)\n"
+                    f"💸 Стоимость этого запроса: ~${estimated_cost:.4f}\n"
+                    f"📅 Бюджет обновится: {reset_date}\n\n"
+                    f"💡 Рекомендации:\n"
+                    f"   • Используйте бесплатные локальные модели (Ollama, LM Studio)\n"
+                    f"   • Более дешёвые модели: GPT-5-nano (${input_price:.2f}), DeepSeek (от $0.27)\n"
+                    f"   • Обратитесь к администратору для увеличения бюджета"
                 )
-                log.warning(error_msg)
+                log.warning(f"Budget exceeded for user {user_id}: ${spent:.2f}/${budget:.2f}, need ${estimated_cost:.4f}")
                 raise Exception(error_msg)
             
             log.info(f"Budget OK: ${spent:.2f}/${budget:.2f} (est. +${estimated_cost:.4f})")
             return body
             
         except Exception as e:
-            if "budget exceeded" in str(e).lower():
-                raise
+            error_str = str(e).lower()
+            # Проверяем это ошибка превышения бюджета (на русском или английском)
+            if "бюджет превышен" in error_str or "budget exceeded" in error_str:
+                raise  # Пробрасываем наверх, чтобы пользователь увидел
+            # Для других ошибок логируем и пропускаем запрос (чтобы не сломать систему)
             log.error(f"Error in inlet: {e}")
+            import traceback
+            traceback.print_exc()
             return body
     
     async def outlet(self, body: dict, __user__: Optional[Dict[str, Any]] = None) -> dict:

@@ -40,13 +40,13 @@ export const UserLimitForm: React.FC<UserLimitFormProps> = ({
   };
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h3 className="text-lg font-medium mb-4">
+    <div className="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md transition-colors">
+      <h3 className="text-lg font-medium mb-4 text-gray-900 dark:text-gray-100">
         Изменить бюджет для {userName || userId}
       </h3>
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <label htmlFor="budget" className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="budget" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             Месячный бюджет (USD)
           </label>
           <input
@@ -55,17 +55,17 @@ export const UserLimitForm: React.FC<UserLimitFormProps> = ({
             id="budget"
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
             min="0"
             required
           />
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Текущий бюджет: ${currentLimit.toFixed(2)} (например: $20.00)
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+          <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-md text-red-700 dark:text-red-400 text-sm">
             {error}
           </div>
         )}
@@ -74,14 +74,14 @@ export const UserLimitForm: React.FC<UserLimitFormProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"
+            className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-md hover:bg-gray-200 dark:hover:bg-gray-600"
             disabled={loading}
           >
             Отмена
           </button>
           <button
             type="submit"
-            className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50"
+            className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 dark:bg-indigo-700 rounded-md hover:bg-indigo-700 dark:hover:bg-indigo-600 disabled:opacity-50"
             disabled={loading}
           >
             {loading ? 'Сохранение...' : 'Сохранить'}

@@ -31,22 +31,22 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={onClose}>
+    <div className="fixed inset-0 bg-black bg-opacity-50 dark:bg-opacity-70 flex items-center justify-center z-50" onClick={onClose}>
       <div 
-        className="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto m-4"
+        className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto m-4 transition-colors"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-6">
           <div className="flex justify-between items-center mb-4">
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">
+              <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
                 Статистика: {user.name || user.email}
               </h2>
-              <p className="text-sm text-gray-500">{user.email}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">{user.email}</p>
             </div>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-gray-600"
+              className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -55,13 +55,13 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
           </div>
 
           <div className="mb-6">
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Период (дней):
             </label>
             <select
               value={days}
               onChange={(e) => setDays(parseInt(e.target.value, 10))}
-              className="px-3 py-2 border border-gray-300 rounded-md"
+              className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
             >
               <option value={7}>7 дней</option>
               <option value={30}>30 дней</option>
@@ -71,52 +71,52 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
           </div>
 
           {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-md text-red-700">
+            <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-md text-red-700 dark:text-red-400">
               {error}
             </div>
           )}
 
           {loading ? (
             <div className="text-center py-12">
-              <p className="text-gray-500">Загрузка статистики...</p>
+              <p className="text-gray-500 dark:text-gray-400 dark:text-gray-500">Загрузка статистики...</p>
             </div>
           ) : stats ? (
             <>
               <div className="mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-gray-50 p-4 rounded-lg">
-                  <h3 className="text-sm font-medium text-gray-500 mb-2">Текущий месяц</h3>
-                  <p className="text-2xl font-bold text-green-600">
+                <div className="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg transition-colors">
+                  <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Текущий месяц</h3>
+                  <p className="text-2xl font-bold text-green-600 dark:text-green-400">
                     ${(stats.summary?.current_month?.total_cost || 0).toFixed(4)}
                   </p>
-                  <p className="text-sm text-gray-500">потрачено</p>
-                  <p className="text-sm text-gray-500 mt-2">
+                  <p className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">потрачено</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                     Запросов: {stats.summary?.current_month?.request_count || 0}
                   </p>
-                  <p className="text-xs text-gray-400 mt-1">
+                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                     Токенов: {(stats.summary?.current_month?.total_tokens || 0).toLocaleString('ru-RU')}
                   </p>
                 </div>
 
-                <div className="bg-gray-50 p-4 rounded-lg">
-                  <h3 className="text-sm font-medium text-gray-500 mb-2">Последние 30 дней</h3>
-                  <p className="text-2xl font-bold text-blue-600">
+                <div className="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg transition-colors">
+                  <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Последние 30 дней</h3>
+                  <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
                     ${(stats.summary?.last_30_days?.total_cost || 0).toFixed(4)}
                   </p>
-                  <p className="text-sm text-gray-500">потрачено</p>
-                  <p className="text-sm text-gray-500 mt-2">
+                  <p className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">потрачено</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                     Запросов: {stats.summary?.last_30_days?.request_count || 0}
                   </p>
-                  <p className="text-xs text-gray-400 mt-1">
+                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                     Токенов: {(stats.summary?.last_30_days?.total_tokens || 0).toLocaleString('ru-RU')}
                   </p>
                 </div>
 
-                <div className="bg-gray-50 p-4 rounded-lg">
-                  <h3 className="text-sm font-medium text-gray-500 mb-2">Месячный бюджет</h3>
-                  <p className="text-2xl font-bold text-gray-900">
+                <div className="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg transition-colors">
+                  <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Месячный бюджет</h3>
+                  <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
                     ${user.monthly_budget.toFixed(2)}
                   </p>
-                  <p className="text-sm text-gray-500">бюджет</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">бюджет</p>
                   <p className="text-sm text-gray-500 mt-2">
                     Использовано: {user.usage_percentage.toFixed(2)}%
                   </p>
@@ -140,9 +140,9 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
                       <h3 className="text-lg font-semibold text-gray-900 mb-4">
                         🤖 Использование по моделям
                       </h3>
-                      <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                      <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
                         <table className="min-w-full divide-y divide-gray-200">
-                          <thead className="bg-gray-50">
+                          <thead className="bg-gray-50 dark:bg-gray-700">
                             <tr>
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                                 Модель
@@ -161,26 +161,26 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="bg-white divide-y divide-gray-200">
+                          <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                             {stats.model_stats.map((modelStat) => {
                               const percentage = (modelStat.total_cost / user.monthly_budget * 100);
                               return (
-                                <tr key={modelStat.model_name} className="hover:bg-gray-50">
+                                <tr key={modelStat.model_name} className="hover:bg-gray-50 dark:hover:bg-gray-700">
                                   <td className="px-6 py-4 whitespace-nowrap">
                                     <code className="text-sm font-medium text-gray-900 bg-gray-100 px-2 py-1 rounded">
                                       {modelStat.model_name || 'Unknown'}
                                     </code>
                                   </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500">
+                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">
                                     {modelStat.request_count}
                                   </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500">
+                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">
                                     {modelStat.total_tokens.toLocaleString('ru-RU')}
                                   </td>
                                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-semibold text-green-600">
                                     ${modelStat.total_cost.toFixed(4)}
                                   </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500">
+                                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500 dark:text-gray-400 dark:text-gray-500">
                                     {percentage.toFixed(2)}%
                                   </td>
                                 </tr>
@@ -194,13 +194,13 @@ export const UserStatsModal: React.FC<UserStatsModalProps> = ({ user, onClose })
                 </>
               ) : (
                 <div className="bg-gray-50 p-6 rounded-lg text-center">
-                  <p className="text-gray-500">Нет данных за выбранный период</p>
+                  <p className="text-gray-500 dark:text-gray-400 dark:text-gray-500">Нет данных за выбранный период</p>
                 </div>
               )}
             </>
           ) : (
             <div className="text-center py-12">
-              <p className="text-gray-500">Статистика не найдена</p>
+              <p className="text-gray-500 dark:text-gray-400 dark:text-gray-500">Статистика не найдена</p>
             </div>
           )}
         </div>
