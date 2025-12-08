@@ -1,8 +1,8 @@
 """
 name: Token Budget Filter
-description: Cost-based monthly budget management for OpenWebUI users (like Cursor AI)
+description: Cost-based monthly budget management with role-based access control
 author: Token Budget System
-version: 3.0.0
+version: 4.0.0
 """
 
 import sqlite3
@@ -27,6 +27,92 @@ log = logging.getLogger(__name__)
 def get_db_connection():
     """Подключение к БД OpenWebUI"""
     return sqlite3.connect(DB_PATH)
+
+
+def init_database():
+    """
+    Создать таблицы БД если их нет.
+    Это критически важно - Filter Function должен сам создавать структуру БД,
+    чтобы при неправильной структуре не падал доступ ко всем моделям.
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        # 1. token_limits - лимиты бюджета пользователей
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS token_limits (
+                user_id TEXT PRIMARY KEY,
+                monthly_budget REAL NOT NULL DEFAULT 20.0,
+                current_month_spent REAL DEFAULT 0.0,
+                reset_date DATE NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        
+        # 2. token_usage - статистика использования
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS token_usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                input_tokens INTEGER NOT NULL,
+                output_tokens INTEGER NOT NULL,
+                cost REAL NOT NULL,
+                model_name TEXT,
+                request_id TEXT
+            )
+        """)
+        
+        # 3. token_budget_config - конфигурация системы
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS token_budget_config (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        
+        # 4. model_pricing - цены моделей
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS model_pricing (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_pattern TEXT NOT NULL UNIQUE,
+                input_price_per_1m REAL NOT NULL,
+                output_price_per_1m REAL NOT NULL,
+                description TEXT,
+                priority INTEGER DEFAULT 1,
+                is_active INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        
+        # Дефолтная конфигурация
+        cursor.execute("""
+            INSERT OR IGNORE INTO token_budget_config (key, value)
+            VALUES ('default_monthly_budget', '20.0')
+        """)
+        
+        # Дефолтное правило для неизвестных моделей (если нет ни одного правила)
+        cursor.execute("SELECT COUNT(*) FROM model_pricing")
+        if cursor.fetchone()[0] == 0:
+            cursor.execute("""
+                INSERT INTO model_pricing 
+                (model_pattern, input_price_per_1m, output_price_per_1m, description, priority, is_active)
+                VALUES ('*', 1.0, 3.0, 'Default pricing for unknown models', 1, 1)
+            """)
+            log.info("Created default pricing rule for '*' pattern")
+        
+        conn.commit()
+        log.info("Database tables initialized successfully")
+        
+    except Exception as e:
+        log.error(f"Error initializing database: {e}")
+        conn.rollback()
+    finally:
+        conn.close()
 
 
 def match_model_pattern(model_name: str, pattern: str) -> bool:
@@ -272,6 +358,8 @@ class Filter:
     """
     
     def __init__(self):
+        # Инициализировать БД при загрузке фильтра
+        init_database()
         self.valves = None
     
     async def inlet(self, body: dict, __user__: Optional[Dict[str, Any]] = None) -> dict:

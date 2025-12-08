@@ -10,6 +10,58 @@ const api = axios.create({
   },
 });
 
+/**
+ * Получить токен авторизации из localStorage
+ * OpenWebUI хранит токен в localStorage.token
+ */
+function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem('token');
+  } catch (e) {
+    console.error('Error getting token from localStorage:', e);
+    return null;
+  }
+}
+
+/**
+ * Interceptor для добавления токена в каждый запрос
+ */
+api.interceptors.request.use(
+  (config) => {
+    const token = getAuthToken();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
+  }
+);
+
+/**
+ * Interceptor для обработки ошибок авторизации
+ */
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      console.error('Authentication failed. Please log in to OpenWebUI.');
+      // Можно перенаправить на страницу логина OpenWebUI
+      // window.location.href = '/auth';
+    }
+    return Promise.reject(error);
+  }
+);
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: string;  // "admin" | "user"
+  profile_image_url?: string;
+}
+
 export interface UserStats {
   user_id: string;
   email?: string;
@@ -95,6 +147,22 @@ export interface UpdateModelPricingRequest {
 }
 
 export const apiService = {
+  // Auth
+  async getCurrentUser(): Promise<User> {
+    // Используем OpenWebUI API напрямую для получения текущего пользователя
+    const token = getAuthToken();
+    if (!token) {
+      throw new Error('No authentication token found');
+    }
+    
+    const response = await axios.get<User>('/api/v1/auths/me', {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    return response.data;
+  },
+
   // Users
   async getUsers(): Promise<UserStats[]> {
     const response = await api.get<UserStats[]>('users');

@@ -19,8 +19,8 @@ log = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Token Budget API",
-    description="API для управления лимитами токенов в OpenWebUI",
-    version="2.0.0"
+    description="API для управления лимитами токенов в OpenWebUI с role-based доступом",
+    version="4.0.0"
 )
 
 # CORS настройки
@@ -66,6 +66,10 @@ async def sync_users():
 if __name__ == "__main__":
     import uvicorn
     
+    # Load from environment variables
+    host = os.getenv("BACKEND_HOST", "0.0.0.0")
     port = int(os.getenv("BACKEND_PORT", "8000"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    
+    log.info(f"Starting Token Budget API on {host}:{port}")
+    uvicorn.run(app, host=host, port=port)
 

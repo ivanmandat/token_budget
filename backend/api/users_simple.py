@@ -1,10 +1,11 @@
-from fastapi import APIRouter, HTTPException
-from typing import List
+from fastapi import APIRouter, HTTPException, Depends
+from typing import List, Dict
 import logging
 import sqlite3
 import os
 
 from models import UserStats, UpdateLimitRequest
+from auth import get_current_user, is_admin
 
 log = logging.getLogger(__name__)
 
@@ -37,8 +38,12 @@ def get_users_from_db():
 
 
 @router.get("", response_model=List[UserStats])
-async def get_users():
-    """Получить список пользователей с лимитами"""
+async def get_users(current_user: Dict = Depends(get_current_user)):
+    """
+    Получить список пользователей с лимитами.
+    - Админ видит всех пользователей
+    - Обычный пользователь видит только себя
+    """
     # Получаем пользователей напрямую из БД
     users = get_users_from_db()
     users_dict = {u["id"]: u for u in users}
@@ -48,10 +53,18 @@ async def get_users():
     cursor = conn.cursor()
     
     try:
-        cursor.execute("""
-            SELECT user_id, monthly_budget, current_month_spent, reset_date
-            FROM token_limits
-        """)
+        # Если не админ, фильтруем только своего пользователя
+        if is_admin(current_user):
+            cursor.execute("""
+                SELECT user_id, monthly_budget, current_month_spent, reset_date
+                FROM token_limits
+            """)
+        else:
+            cursor.execute("""
+                SELECT user_id, monthly_budget, current_month_spent, reset_date
+                FROM token_limits
+                WHERE user_id = ?
+            """, (current_user["id"],))
         
         limits = cursor.fetchall()
         
@@ -83,8 +96,16 @@ async def get_users():
 
 
 @router.get("/{user_id}/limit", response_model=UserStats)
-async def get_user_limit_endpoint(user_id: str):
-    """Получить бюджет конкретного пользователя"""
+async def get_user_limit_endpoint(user_id: str, current_user: Dict = Depends(get_current_user)):
+    """
+    Получить бюджет конкретного пользователя.
+    - Админ может смотреть любого
+    - Пользователь может смотреть только себя
+    """
+    # Проверка прав доступа
+    if not is_admin(current_user) and current_user["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
     users = get_users_from_db()
     user_info = next((u for u in users if u.get("id") == user_id), {})
     
@@ -121,8 +142,14 @@ async def get_user_limit_endpoint(user_id: str):
 
 
 @router.put("/{user_id}/limit")
-async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
-    """Обновить бюджет пользователя"""
+async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest, current_user: Dict = Depends(get_current_user)):
+    """
+    Обновить бюджет пользователя.
+    - Только админ может изменять бюджеты
+    """
+    if not is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
     if request.monthly_budget < 0:
         raise HTTPException(status_code=400, detail="Monthly budget must be non-negative")
     
@@ -155,8 +182,16 @@ async def update_user_limit_endpoint(user_id: str, request: UpdateLimitRequest):
 
 
 @router.get("/{user_id}/stats")
-async def get_user_stats_endpoint(user_id: str, days: int = 30):
-    """Получить статистику пользователя"""
+async def get_user_stats_endpoint(user_id: str, days: int = 30, current_user: Dict = Depends(get_current_user)):
+    """
+    Получить статистику пользователя.
+    - Админ может смотреть статистику любого
+    - Пользователь может смотреть только свою
+    """
+    # Проверка прав доступа
+    if not is_admin(current_user) and current_user["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
     if days < 1 or days > 365:
         raise HTTPException(status_code=400, detail="Days must be between 1 and 365")
     

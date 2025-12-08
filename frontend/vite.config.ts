@@ -5,8 +5,8 @@ export default defineConfig({
   plugins: [react()],
   base: '/budget/',
   server: {
-    port: 3000,
-    host: '0.0.0.0',
+    port: parseInt(process.env.FRONTEND_PORT || '3000'),
+    host: process.env.FRONTEND_HOST || '0.0.0.0',
     allowedHosts: [
       'llm.krit.pro',
       'localhost',
@@ -15,7 +15,7 @@ export default defineConfig({
     ],
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: `http://localhost:${process.env.BACKEND_PORT || '8000'}`,
         changeOrigin: true
       }
     }
